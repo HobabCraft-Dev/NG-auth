@@ -1,0 +1,10 @@
+name: SimpleAuth
+version: '1.0'
+main: me.simpleauth.SimpleAuth
+api-version: '1.20'
+softdepend: [FastLogin]
+commands:
+  register:
+    description: Register
+  login:
+    description: Log in
