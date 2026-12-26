@@ -3,9 +3,10 @@ package me.simpleauth;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.title.Title;
 import org.bukkit.Location;
+import org.bukkit.Sound;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -28,6 +29,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.*;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -38,7 +40,6 @@ import java.lang.reflect.Proxy;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -197,18 +198,33 @@ public class SimpleAuth extends JavaPlugin implements Listener {
     private void succeed(Player p) {
         if (!loggedIn.add(p.getUniqueId())) return;
         fails.remove(ip(p));
-        show(p, Component.text("done!", NamedTextColor.GREEN, TextDecoration.BOLD), 2500);
+        p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1f, 1.2f);
+        showDone(p);
     }
 
     private void prompt(Player p) {
         String text = accounts.containsKey(key(p.getName()))
                 ? "/login <password>" : "/register <password> <password>";
-        show(p, red(text), 1500);
+        p.sendActionBar(red(text));
     }
 
-    private void show(Player p, Component subtitle, long millis) {
-        p.showTitle(Title.title(Component.empty(), subtitle,
-                Title.Times.times(Duration.ZERO, Duration.ofMillis(millis), Duration.ZERO)));
+    // "done!" stays green, then fades to dark
+    private void showDone(Player p) {
+        int[] colors = {0x55FF55, 0x55FF55, 0x55FF55, 0x55FF55, 0x55FF55, 0x55FF55, 0x55FF55, 0x55FF55,
+                0x47D647, 0x39AD39, 0x2B842B, 0x1D5B1D, 0x103210};
+        new BukkitRunnable() {
+            int step = 0;
+
+            @Override
+            public void run() {
+                if (!p.isOnline() || step >= colors.length) {
+                    if (p.isOnline()) p.sendActionBar(Component.empty());
+                    cancel();
+                    return;
+                }
+                p.sendActionBar(Component.text("done!", TextColor.color(colors[step++]), TextDecoration.BOLD));
+            }
+        }.runTaskTimer(this, 0L, 4L);
     }
 
     private Component red(String text) {
