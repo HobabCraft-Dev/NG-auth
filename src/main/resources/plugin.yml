@@ -8,3 +8,13 @@ commands:
     description: Register
   login:
     description: Log in
+  changepass:
+    description: Change a player's password
+    aliases: [cp, changepassword]
+  change:
+    description: /change password <player> <new password>
+  checkpass:
+    description: Check a player's password
+permissions:
+  simpleauth.admin:
+    default: op
