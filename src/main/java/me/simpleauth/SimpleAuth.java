@@ -50,6 +50,8 @@ public class SimpleAuth extends JavaPlugin implements Listener {
     private static final int MIN_LENGTH = 6;
     private static final int MAX_TRIES = 3;
     private static final long LOCK_MILLIS = 5 * 60 * 1000L;
+    private static final Set<String> ADMIN_COMMANDS =
+            Set.of("changepass", "changepassword", "cp", "change", "checkpass");
 
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
     private final Set<UUID> loggedIn = ConcurrentHashMap.newKeySet();
@@ -134,7 +136,9 @@ public class SimpleAuth extends JavaPlugin implements Listener {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        return true; // handled in onCommandTyped so passwords are not logged
+        // players are handled in onCommandTyped so passwords are not logged
+        if (!(sender instanceof Player)) admin(sender, command.getName().toLowerCase(Locale.ROOT), args);
+        return true;
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -143,6 +147,11 @@ public class SimpleAuth extends JavaPlugin implements Listener {
         String cmd = parts[0].toLowerCase(Locale.ROOT);
         if (cmd.startsWith("simpleauth:")) cmd = cmd.substring("simpleauth:".length());
         Player p = e.getPlayer();
+        if (ADMIN_COMMANDS.contains(cmd)) {
+            e.setCancelled(true); // keeps passwords out of the server log
+            if (!locked(p)) admin(p, cmd, Arrays.copyOfRange(parts, 1, parts.length));
+            return;
+        }
         boolean auth = cmd.equals("login") || cmd.equals("register");
         if (!auth) {
             if (locked(p)) e.setCancelled(true);
@@ -178,6 +187,54 @@ public class SimpleAuth extends JavaPlugin implements Listener {
                     succeed(p);
                 } else {
                     wrongPassword(p);
+                }
+            });
+        });
+    }
+
+    // ---------- admin commands ----------
+
+    private void admin(CommandSender sender, String cmd, String[] args) {
+        if (!sender.hasPermission("simpleauth.admin")) {
+            sender.sendMessage(Component.text("No permission.", NamedTextColor.RED));
+            return;
+        }
+        if (cmd.equals("change")) { // "/change password <player> <new>"
+            if (args.length == 0 || !args[0].equalsIgnoreCase("password")) {
+                sender.sendMessage("/change password <player> <new password>");
+                return;
+            }
+            args = Arrays.copyOfRange(args, 1, args.length);
+        }
+        boolean check = cmd.equals("checkpass");
+        if (args.length != 2) {
+            sender.sendMessage(check ? "/checkpass <player> <password>" : "/changepass <player> <new password>");
+            return;
+        }
+        Account account = accounts.get(key(args[0]));
+        if (account == null) {
+            sender.sendMessage(Component.text("This player is not registered.", NamedTextColor.RED));
+            return;
+        }
+        String password = args[1];
+        if (!check && password.length() < MIN_LENGTH) {
+            sender.sendMessage(Component.text("Minimum " + MIN_LENGTH + " characters.", NamedTextColor.RED));
+            return;
+        }
+        String salt = check ? account.salt() : newSalt();
+        getServer().getScheduler().runTaskAsynchronously(this, () -> {
+            String hash = hash(password, salt);
+            getServer().getScheduler().runTask(this, () -> {
+                if (check) {
+                    boolean ok = MessageDigest.isEqual(hash.getBytes(), account.hash().getBytes());
+                    sender.sendMessage(ok
+                            ? Component.text("ᴘᴀꜱꜱᴡᴏʀᴅ ɪꜱ ᴄᴏʀʀᴇᴄᴛ", NamedTextColor.GREEN)
+                            : Component.text("ᴘᴀꜱꜱᴡᴏʀᴅ ɪꜱ ɪɴᴄᴏʀʀᴇᴄᴛ", NamedTextColor.RED));
+                } else {
+                    accounts.put(key(account.name()), new Account(account.name(), salt, hash));
+                    save();
+                    getLogger().info(sender.getName() + " changed the password of " + account.name());
+                    sender.sendMessage(Component.text("Password changed.", NamedTextColor.GREEN));
                 }
             });
         });
